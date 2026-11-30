@@ -11,71 +11,71 @@ public sealed class SettingsForm : Form
     private readonly TabControl _tabs = new()
     {
         Location = new Point(12, 10),
-        Size = new Size(516, 386),
+        Size = new Size(552, 428),
     };
 
     // --- Watched folders tab ---
     private readonly ListBox _folderList = new()
     {
-        Location = new Point(12, 34),
-        Size = new Size(382, 268),
+        Location = new Point(12, 38),
+        Size = new Size(400, 298),
         IntegralHeight = false,
         AllowDrop = true,
     };
     private readonly Button _removeFolderButton = new()
     {
         Text = "削除",
-        Location = new Point(402, 68),
-        Size = new Size(94, 28),
+        Location = new Point(420, 76),
+        Size = new Size(112, 30),
         Enabled = false,
     };
     private readonly Button _openFolderButton = new()
     {
         Text = "開く",
-        Location = new Point(402, 102),
-        Size = new Size(94, 28),
+        Location = new Point(420, 114),
+        Size = new Size(112, 30),
         Enabled = false,
     };
     private readonly CheckBox _subdirectories = new()
     {
         Text = "サブフォルダも監視する",
-        Location = new Point(12, 314),
+        Location = new Point(12, 348),
         AutoSize = true,
     };
 
     // --- General tab ---
     private readonly CheckBox _images = new() { Text = "画像", Location = new Point(14, 24), AutoSize = true };
-    private readonly CheckBox _video = new() { Text = "動画", Location = new Point(86, 24), AutoSize = true };
-    private readonly CheckBox _audio = new() { Text = "音声", Location = new Point(158, 24), AutoSize = true };
-    private readonly CheckBox _documents = new() { Text = "文書", Location = new Point(230, 24), AutoSize = true };
+    private readonly CheckBox _video = new() { Text = "動画", Location = new Point(92, 24), AutoSize = true };
+    private readonly CheckBox _audio = new() { Text = "音声", Location = new Point(170, 24), AutoSize = true };
+    private readonly CheckBox _documents = new() { Text = "文書", Location = new Point(248, 24), AutoSize = true };
     private readonly CheckBox _autoStart = new()
     {
         Text = "Windows の起動時に ReType を自動的に開始する",
-        Location = new Point(14, 22),
+        Location = new Point(14, 24),
         AutoSize = true,
     };
     private readonly CheckBox _showSuccessNotifications = new()
     {
         Text = "変換完了時にバルーン通知を表示する",
-        Location = new Point(14, 46),
+        Location = new Point(14, 50),
         AutoSize = true,
     };
-    private readonly Label _versionLabel = new() { Location = new Point(14, 20), AutoSize = true };
+    private readonly Label _versionLabel = new() { Location = new Point(14, 22), AutoSize = true };
     private readonly Button _checkUpdateButton = new()
     {
         Text = "更新を確認",
-        Location = new Point(14, 46),
-        Size = new Size(106, 28),
+        Location = new Point(14, 52),
+        Size = new Size(116, 30),
     };
     private readonly Label _updateStatus = new()
     {
-        Location = new Point(128, 52),
+        Location = new Point(138, 58),
         AutoSize = true,
     };
     private readonly Button _updateButton = new()
     {
-        Location = new Point(366, 46),
-        Size = new Size(110, 28),
+        Location = new Point(396, 52),
+        Size = new Size(116, 30),
         Visible = false,
     };
 
@@ -83,7 +83,7 @@ public sealed class SettingsForm : Form
     private readonly ListView _historyList = new()
     {
         Location = new Point(12, 12),
-        Size = new Size(484, 272),
+        Size = new Size(520, 302),
         View = View.Details,
         FullRowSelect = true,
         HideSelection = false,
@@ -92,27 +92,27 @@ public sealed class SettingsForm : Form
     private readonly Button _undoButton = new()
     {
         Text = "元に戻す",
-        Location = new Point(12, 292),
-        Size = new Size(96, 28),
+        Location = new Point(12, 324),
+        Size = new Size(104, 30),
         Enabled = false,
     };
     private readonly Button _revealButton = new()
     {
         Text = "フォルダで表示",
-        Location = new Point(114, 292),
-        Size = new Size(116, 28),
+        Location = new Point(124, 324),
+        Size = new Size(142, 30),
         Enabled = false,
     };
     private readonly Button _clearHistoryButton = new()
     {
         Text = "履歴を消去",
-        Location = new Point(392, 292),
-        Size = new Size(104, 28),
+        Location = new Point(412, 324),
+        Size = new Size(120, 30),
     };
     private readonly Label _historyStatus = new()
     {
-        Location = new Point(12, 328),
-        Size = new Size(484, 20),
+        Location = new Point(12, 362),
+        Size = new Size(520, 22),
         ForeColor = SystemColors.GrayText,
     };
 
@@ -152,12 +152,12 @@ public sealed class SettingsForm : Form
         // FixedDialogs are hidden from the taskbar by default; keep the button
         // so the window is findable even if activation ever fails.
         ShowInTaskbar = true;
-        ClientSize = new Size(540, 444);
+        ClientSize = new Size(576, 488);
 
         // --- Tab 1: General ---
         var generalTab = new TabPage("全般");
 
-        var categoriesGroup = new GroupBox { Text = "変換カテゴリ", Location = new Point(10, 8), Size = new Size(488, 146) };
+        var categoriesGroup = new GroupBox { Text = "変換カテゴリ", Location = new Point(10, 8), Size = new Size(524, 178) };
         _images.Checked = settings.EnableImageConversions;
         _video.Checked = settings.EnableVideoConversions;
         _audio.Checked = settings.EnableAudioConversions;
@@ -167,25 +167,25 @@ public sealed class SettingsForm : Form
         // Show what each category actually accepts, generated from the same
         // table the detector consults so the UI can never drift from it.
         categoriesGroup.Controls.AddRange([
-            new Label { Text = "画像: " + FormatFormats(ConversionMatrix.ImageFormats), Location = new Point(14, 48), AutoSize = true },
-            new Label { Text = "動画: " + FormatFormats(ConversionMatrix.VideoFormats), Location = new Point(14, 65), AutoSize = true },
-            new Label { Text = "音声: " + FormatFormats(ConversionMatrix.AudioFormats), Location = new Point(14, 82), AutoSize = true },
-            new Label { Text = "文書: " + FormatFormats(ConversionMatrix.DocumentFormats), Location = new Point(14, 99), AutoSize = true },
+            new Label { Text = "画像: " + FormatFormats(ConversionMatrix.ImageFormats), Location = new Point(14, 54), AutoSize = true },
+            new Label { Text = "動画: " + FormatFormats(ConversionMatrix.VideoFormats), Location = new Point(14, 77), AutoSize = true },
+            new Label { Text = "音声: " + FormatFormats(ConversionMatrix.AudioFormats), Location = new Point(14, 100), AutoSize = true },
+            new Label { Text = "文書: " + FormatFormats(ConversionMatrix.DocumentFormats), Location = new Point(14, 123), AutoSize = true },
             new Label
             {
                 Text = "カテゴリをまたぐ変換（画像→音声など）は未対応です",
-                Location = new Point(14, 118),
+                Location = new Point(14, 148),
                 AutoSize = true,
                 ForeColor = SystemColors.GrayText,
             },
         ]);
 
-        var behaviorGroup = new GroupBox { Text = "動作", Location = new Point(10, 162), Size = new Size(488, 78) };
+        var behaviorGroup = new GroupBox { Text = "動作", Location = new Point(10, 194), Size = new Size(524, 84) };
         _autoStart.Checked = autoStartEnabled;
         _showSuccessNotifications.Checked = settings.ShowSuccessNotifications;
         behaviorGroup.Controls.AddRange([_autoStart, _showSuccessNotifications]);
 
-        var updateGroup = new GroupBox { Text = "バージョンとアップデート", Location = new Point(10, 248), Size = new Size(488, 92) };
+        var updateGroup = new GroupBox { Text = "バージョンとアップデート", Location = new Point(10, 286), Size = new Size(524, 98) };
         _versionLabel.Text = $"現在のバージョン: {_currentVersion}";
         _checkUpdateButton.Click += OnCheckUpdateClick;
         _updateButton.Click += OnUpdateClick;
@@ -213,7 +213,7 @@ public sealed class SettingsForm : Form
         _folderList.DragDrop += OnFolderDragDrop;
         _folderList.DoubleClick += (_, _) => OpenSelectedFolder();
 
-        var addButton = new Button { Text = "追加...", Location = new Point(402, 34), Size = new Size(94, 28) };
+        var addButton = new Button { Text = "追加...", Location = new Point(420, 38), Size = new Size(112, 30) };
         addButton.Click += OnAddFolder;
         _removeFolderButton.Click += (_, _) =>
         {
@@ -224,7 +224,7 @@ public sealed class SettingsForm : Form
             }
         };
         _openFolderButton.Click += (_, _) => OpenSelectedFolder();
-        var resetFoldersButton = new Button { Text = "既定に戻す", Location = new Point(402, 146), Size = new Size(94, 28) };
+        var resetFoldersButton = new Button { Text = "既定に戻す", Location = new Point(420, 162), Size = new Size(112, 30) };
         resetFoldersButton.Click += (_, _) =>
         {
             _folderList.Items.Clear();
@@ -252,9 +252,9 @@ public sealed class SettingsForm : Form
         if (_history is not null)
         {
             var historyTab = new TabPage("最近の変換");
-            _historyList.Columns.Add("日時", 96);
-            _historyList.Columns.Add("変換内容", 286);
-            _historyList.Columns.Add("結果", 78);
+            _historyList.Columns.Add("日時", 122);
+            _historyList.Columns.Add("変換内容", 284);
+            _historyList.Columns.Add("結果", 106);
             _historyList.SelectedIndexChanged += (_, _) => UpdateHistoryButtons();
             _historyList.DoubleClick += (_, _) => RevealSelectedHistoryFile();
             PopulateHistory();
@@ -277,9 +277,9 @@ public sealed class SettingsForm : Form
         }
 
         // --- Dialog buttons ---
-        var okButton = new Button { Text = "OK", DialogResult = DialogResult.OK, Location = new Point(332, 404), Size = new Size(90, 28) };
+        var okButton = new Button { Text = "OK", DialogResult = DialogResult.OK, Location = new Point(356, 446), Size = new Size(100, 30) };
         okButton.Click += OnOk;
-        var cancelButton = new Button { Text = "キャンセル", DialogResult = DialogResult.Cancel, Location = new Point(430, 404), Size = new Size(90, 28) };
+        var cancelButton = new Button { Text = "キャンセル", DialogResult = DialogResult.Cancel, Location = new Point(464, 446), Size = new Size(100, 30) };
         // DialogResult only auto-closes forms shown via ShowDialog; this form is
         // modeless, so close it ourselves. Button.OnClick has already set
         // Form.DialogResult by the time the Click event fires, so TrayContext can

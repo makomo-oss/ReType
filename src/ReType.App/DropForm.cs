@@ -19,58 +19,58 @@ public sealed class DropForm : Form
     private readonly Label _instruction;
     private readonly ComboBox _targetCombo = new()
     {
-        Location = new Point(66, 112),
-        Size = new Size(130, 24),
+        Location = new Point(80, 116),
+        Size = new Size(112, 26),
         DropDownStyle = ComboBoxStyle.DropDownList,
     };
     private readonly Button _browseButton = new()
     {
         Text = "選択...",
-        Location = new Point(204, 110),
-        Size = new Size(72, 28),
+        Location = new Point(200, 114),
+        Size = new Size(84, 30),
     };
     private readonly Button _convertButton = new()
     {
         Text = "変換",
-        Location = new Point(282, 110),
-        Size = new Size(80, 28),
+        Location = new Point(292, 114),
+        Size = new Size(86, 30),
         Enabled = false,
     };
     private readonly Button _cancelButton = new()
     {
         Text = "キャンセル",
-        Location = new Point(368, 110),
-        Size = new Size(80, 28),
+        Location = new Point(386, 114),
+        Size = new Size(102, 30),
         Enabled = false,
     };
     private readonly CheckBox _keepOriginal = new()
     {
         Text = "元のファイルを残す（コピーして変換）",
-        Location = new Point(12, 144),
+        Location = new Point(12, 152),
         AutoSize = true,
     };
     private readonly ProgressBar _progressBar = new()
     {
-        Location = new Point(12, 170),
-        Size = new Size(436, 16),
+        Location = new Point(12, 180),
+        Size = new Size(476, 16),
         Style = ProgressBarStyle.Continuous,
     };
     private readonly Label _statusLabel = new()
     {
-        Location = new Point(12, 190),
-        Size = new Size(340, 20),
+        Location = new Point(12, 206),
+        Size = new Size(366, 22),
         ForeColor = SystemColors.GrayText,
     };
     private readonly Button _clearLogButton = new()
     {
         Text = "ログ消去",
-        Location = new Point(372, 188),
-        Size = new Size(76, 22),
+        Location = new Point(388, 202),
+        Size = new Size(100, 28),
     };
     private readonly TextBox _results = new()
     {
-        Location = new Point(12, 214),
-        Size = new Size(436, 134),
+        Location = new Point(12, 236),
+        Size = new Size(476, 136),
         Multiline = true,
         ReadOnly = true,
         ScrollBars = ScrollBars.Vertical,
@@ -97,13 +97,13 @@ public sealed class DropForm : Form
         ShowInTaskbar = true;
         TopMost = true;
         AllowDrop = true;
-        ClientSize = new Size(460, 360);
+        ClientSize = new Size(500, 384);
 
         _instruction = new Label
         {
             Text = "ここにファイルをドロップ（またはクリックして選択）\n画像・動画・音声・文書に対応",
             Location = new Point(12, 12),
-            Size = new Size(436, 90),
+            Size = new Size(476, 92),
             TextAlign = ContentAlignment.MiddleCenter,
             BorderStyle = BorderStyle.FixedSingle,
             BackColor = IdleDropColor,
@@ -112,7 +112,7 @@ public sealed class DropForm : Form
         };
         _instruction.Click += OnBrowseClick;
 
-        var targetLabel = new Label { Text = "変換先:", Location = new Point(12, 116), AutoSize = true };
+        var targetLabel = new Label { Text = "変換先:", Location = new Point(12, 120), AutoSize = true };
         _browseButton.Click += OnBrowseClick;
         _convertButton.Click += OnConvertClick;
         _cancelButton.Click += (_, _) => _activeCts?.Cancel();
