@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using ReType.Converters;
 using ReType.Core;
 using ReType.Core.Settings;
@@ -21,11 +22,13 @@ public sealed class TrayContext : ApplicationContext
     private readonly NotifyIcon _notifyIcon;
     private readonly Icon _normalIcon;
     private readonly Icon _pausedIcon;
+    private readonly ToolStripMenuItem _cancelMenuItem;
     private readonly ToolStripMenuItem _updateMenuItem;
     private ToolStripMenuItem? _pauseMenuItem;
     private FileWatcherService? _watcher;
     private ConversionQueue? _queue;
     private ConversionService? _service;
+    private BalloonReporter? _reporter;
     private readonly ConversionHistoryStore _history = new();
     private AppSettings _settings;
     private ReleaseInfo? _availableUpdate;
@@ -46,6 +49,11 @@ public sealed class TrayContext : ApplicationContext
         var menu = new ContextMenuStrip();
         menu.Items.Add("設定...", null, (_, _) => ShowSettings());
         menu.Items.Add("ファイルをドロップ...", null, (_, _) => ShowDropForm());
+        menu.Items.Add("最近の変換...", null, (_, _) => ShowSettings(initialTab: 2));
+
+        _cancelMenuItem = new ToolStripMenuItem("現在の変換をキャンセル") { Visible = false };
+        _cancelMenuItem.Click += (_, _) => _queue?.CancelCurrent();
+        menu.Items.Add(_cancelMenuItem);
 
         _updateMenuItem = new ToolStripMenuItem { Visible = false };
         _updateMenuItem.Click += OnUpdateClick;
@@ -71,8 +79,15 @@ public sealed class TrayContext : ApplicationContext
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("終了", null, (_, _) => ExitThread());
         _notifyIcon.ContextMenuStrip = menu;
-        _notifyIcon.Click += (_, _) => ShowSettings();
+        _notifyIcon.Click += (_, e) =>
+        {
+            if (e is MouseEventArgs { Button: MouseButtons.Left })
+            {
+                ShowSettings();
+            }
+        };
         _notifyIcon.DoubleClick += (_, _) => ShowSettings();
+        _notifyIcon.BalloonTipClicked += (_, _) => OpenLastConvertedFile();
 
         RestartWatching();
 
@@ -83,6 +98,7 @@ public sealed class TrayContext : ApplicationContext
         startupUpdateCheck.Tick += (_, _) =>
         {
             startupUpdateCheck.Dispose();
+            _syncContext ??= SynchronizationContext.Current;
             CheckForUpdatesInBackground(manual: false);
         };
         startupUpdateCheck.Start();
@@ -90,6 +106,23 @@ public sealed class TrayContext : ApplicationContext
 
     private SettingsForm? _settingsForm;
     private DropForm? _dropForm;
+
+    private void OpenLastConvertedFile()
+    {
+        var path = _reporter?.LastSucceededPath;
+        if (string.IsNullOrEmpty(path) || !File.Exists(path))
+        {
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+        }
+        catch
+        {
+        }
+    }
 
     /// <summary>Singleton drop window; conversions run through the live service.</summary>
     private void ShowDropForm()
@@ -100,9 +133,24 @@ public sealed class TrayContext : ApplicationContext
             return;
         }
 
-        var form = new DropForm((path, toExt) =>
-            _service?.ConvertInPlaceAsync(path, toExt, CancellationToken.None)
-            ?? Task.FromResult<string?>("アプリの準備ができていません"));
+        var form = new DropForm(
+            (path, toExt, keepOriginal, ct) =>
+            {
+                if (_service is null)
+                {
+                    return Task.FromResult<string?>("アプリの準備ができていません");
+                }
+
+                return keepOriginal
+                    ? _service.ConvertCopyAsync(path, toExt, ct)
+                    : _service.ConvertInPlaceAsync(path, toExt, ct);
+            },
+            keepOriginalDefault: _settings.KeepOriginalOnDrop,
+            onKeepOriginalChanged: keep =>
+            {
+                _settings = _settings with { KeepOriginalOnDrop = keep };
+                _settingsService.Save(_settings);
+            });
         _dropForm = form;
         form.FormClosed += (_, _) =>
         {
@@ -113,10 +161,11 @@ public sealed class TrayContext : ApplicationContext
         RaiseAboveTray(form);
     }
 
-    private void ShowSettings()
+    private void ShowSettings(int initialTab = 0)
     {
         if (_settingsForm is { IsDisposed: false })
         {
+            _settingsForm.SelectTab(initialTab);
             RaiseAboveTray(_settingsForm);
             return;
         }
@@ -130,7 +179,8 @@ public sealed class TrayContext : ApplicationContext
             () => _updateChecker.GetLatestReleaseAsync(),
             ApplyUpdateAsync,
             _history,
-            entry => _service?.UndoAsync(entry, CancellationToken.None) ?? Task.FromResult<string?>("アプリの準備ができていません"));
+            entry => _service?.UndoAsync(entry, CancellationToken.None) ?? Task.FromResult<string?>("アプリの準備ができていません"),
+            initialTab);
         _settingsForm = form;
         form.FormClosed += (_, _) =>
         {
@@ -339,13 +389,40 @@ public sealed class TrayContext : ApplicationContext
         _watcher?.Dispose();
         _queue?.DisposeAsync().AsTask().GetAwaiter().GetResult();
 
-        var reporter = new BalloonReporter(_notifyIcon, () => IdleIconText);
+        var reporter = new BalloonReporter(_notifyIcon, () => IdleIconText, () => _settings.ShowSuccessNotifications);
+        _reporter = reporter;
         var service = new ConversionService(CreateConverters(_settings), _ledger, reporter, null, _history);
         _service = service;
         _queue = new ConversionQueue((decision, ct) => service.ProcessRenameAsync(decision, ct));
+        _queue.CurrentJobChanged += OnCurrentJobChanged;
         _watcher = new FileWatcherService(_ledger) { Paused = _pauseMenuItem?.Checked == true };
         _watcher.ExternalRenameDetected += (oldPath, newPath) => _queue.Enqueue(_detector.Detect(oldPath, newPath));
         _watcher.Watch(_settings.WatchedFolders, _settings.IncludeSubdirectories);
+    }
+
+    private void OnCurrentJobChanged(RenameDecision? decision)
+    {
+        void Apply()
+        {
+            if (decision is null)
+            {
+                _cancelMenuItem.Visible = false;
+            }
+            else
+            {
+                _cancelMenuItem.Text = $"変換をキャンセル ({Path.GetFileName(decision.NewPath)})";
+                _cancelMenuItem.Visible = true;
+            }
+        }
+
+        if (_syncContext is not null)
+        {
+            _syncContext.Post(_ => Apply(), null);
+        }
+        else if (_notifyIcon.ContextMenuStrip is { IsHandleCreated: true } strip)
+        {
+            strip.BeginInvoke(Apply);
+        }
     }
 
     private static Icon LoadTrayIcon()

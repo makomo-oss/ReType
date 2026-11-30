@@ -284,6 +284,69 @@ public sealed class ConversionServiceTests : IDisposable
         Assert.Equal("ORIGINAL", File.ReadAllText(oldPath));
     }
 
+    [Fact]
+    public async Task ConvertCopyAsync_KeepsOriginalAndWritesConvertedCopy()
+    {
+        var history = new ConversionHistoryStore(Path.Combine(_dir, "history.json"));
+        var originalPath = CreateFile("photo.jpg", "ORIGINAL");
+
+        var service = MakeService(new FakeConverter(canConvert: true, produce: "CONVERTED"), history);
+        var error = await service.ConvertCopyAsync(originalPath, ".webp", CancellationToken.None);
+
+        Assert.Null(error);
+        Assert.True(File.Exists(originalPath));
+        Assert.Equal("ORIGINAL", File.ReadAllText(originalPath));
+        var copyPath = Path.Combine(_dir, "photo.webp");
+        Assert.True(File.Exists(copyPath));
+        Assert.Equal("CONVERTED", File.ReadAllText(copyPath));
+        Assert.Contains(history.Load(), e => e.Outcome == ConversionOutcome.Succeeded && e.NewPath == copyPath);
+    }
+
+    [Fact]
+    public async Task ConvertCopyAsync_ExistingTarget_ReportsConflictWithoutModifyingOriginal()
+    {
+        var originalPath = CreateFile("photo.jpg", "ORIGINAL");
+        var existingTarget = CreateFile("photo.webp", "EXISTING");
+
+        var service = MakeService(new FakeConverter(canConvert: true, produce: "CONVERTED"));
+        var error = await service.ConvertCopyAsync(originalPath, ".webp", CancellationToken.None);
+
+        Assert.Contains("既に存在", error);
+        Assert.Equal("ORIGINAL", File.ReadAllText(originalPath));
+        Assert.Equal("EXISTING", File.ReadAllText(existingTarget));
+    }
+
+    [Fact]
+    public async Task CanceledConversion_RestoresOriginalNameAndRecordsCanceled()
+    {
+        var history = new ConversionHistoryStore(Path.Combine(_dir, "history.json"));
+        var reporter = new RecordingReporter();
+        var oldPath = CreateFile("photo.jpg", "ORIGINAL");
+        var newPath = Path.Combine(_dir, "photo.webp");
+        File.Move(oldPath, newPath);
+
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        var service = new ConversionService(
+            [new FakeConverter(canConvert: true, produce: "CONVERTED")],
+            new SelfChangeLedger(),
+            reporter,
+            TimeSpan.FromMilliseconds(500),
+            history);
+        var decision = new RenameDetector().Detect(oldPath, newPath);
+
+        var ok = await service.ProcessRenameAsync(decision, cts.Token);
+
+        Assert.False(ok);
+        Assert.True(File.Exists(oldPath));
+        Assert.Equal("ORIGINAL", File.ReadAllText(oldPath));
+        Assert.False(File.Exists(newPath));
+        Assert.Single(reporter.Cancellations);
+        Assert.True(reporter.Cancellations[0]);
+        Assert.Contains(history.Load(), e => e.Outcome == ConversionOutcome.Canceled);
+    }
+
     private static ConversionService MakeService(IConverter converter, ConversionHistoryStore? history = null) =>
         new([converter], new SelfChangeLedger(), NullConversionReporter.Instance, TimeSpan.FromMilliseconds(500), history);
 
@@ -306,6 +369,7 @@ public sealed class ConversionServiceTests : IDisposable
 
         public Task ConvertAsync(string inputPath, string fromExt, string toExt, string outputPath, CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (_fail)
             {
                 throw new ConversionFailedException("simulated failure");
@@ -319,6 +383,7 @@ public sealed class ConversionServiceTests : IDisposable
             string inputPath, string fromExt, string toExt, string outputPath,
             IProgress<ConversionProgress>? progress, CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             progress?.Report(new ConversionProgress(50));
             return ConvertAsync(inputPath, fromExt, toExt, outputPath, cancellationToken);
         }
@@ -328,6 +393,7 @@ public sealed class ConversionServiceTests : IDisposable
     {
         public List<(string Reason, bool RolledBack)> Failures { get; } = [];
         public List<double?> ProgressTicks { get; } = [];
+        public List<bool> Cancellations { get; } = [];
 
         public void ConversionStarted(RenameDecision decision)
         {
@@ -346,5 +412,8 @@ public sealed class ConversionServiceTests : IDisposable
 
         public void ConversionProgress(RenameDecision decision, double? percent) =>
             ProgressTicks.Add(percent);
+
+        public void ConversionCanceled(RenameDecision decision, bool rolledBack) =>
+            Cancellations.Add(rolledBack);
     }
 }

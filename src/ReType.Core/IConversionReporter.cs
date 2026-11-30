@@ -19,6 +19,11 @@ public interface IConversionReporter
     void ConversionProgress(RenameDecision decision, double? percent)
     {
     }
+
+    /// <summary>The conversion was canceled by the user; <paramref name="rolledBack"/> tells whether the original name was restored.</summary>
+    void ConversionCanceled(RenameDecision decision, bool rolledBack)
+    {
+    }
 }
 
 /// <summary>No-op reporter for hosts that do not surface status.</summary>

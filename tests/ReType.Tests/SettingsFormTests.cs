@@ -1,5 +1,6 @@
 using System.Windows.Forms;
 using ReType.App;
+using ReType.Core;
 using ReType.Core.Settings;
 using ReType.Core.Updates;
 using Xunit;
@@ -8,6 +9,18 @@ namespace ReType.Tests;
 
 public class SettingsFormTests
 {
+    private static IEnumerable<Control> Descendants(Control root)
+    {
+        foreach (Control child in root.Controls)
+        {
+            yield return child;
+            foreach (var grandChild in Descendants(child))
+            {
+                yield return grandChild;
+            }
+        }
+    }
+
     [Fact]
     public void Constructor_BuildsAllSections()
     {
@@ -21,26 +34,49 @@ public class SettingsFormTests
 
         Assert.Equal("ReType 設定", form.Text);
 
-        var texts = form.Controls.Cast<Control>()
-            .SelectMany(c => c.Controls.Cast<Control>())
+        var texts = Descendants(form)
             .OfType<Label>()
             .Select(l => l.Text)
             .ToList();
         Assert.Contains("現在のバージョン: 1.2.3", texts);
 
-        var checkBoxes = form.Controls.Cast<Control>()
-            .SelectMany(c => c.Controls.Cast<Control>())
+        var checkBoxes = Descendants(form)
             .OfType<CheckBox>()
             .ToList();
         Assert.Contains(checkBoxes, c => c.Text == "サブフォルダも監視する");
         Assert.Contains(checkBoxes, c => c.Text == "画像");
         Assert.Contains(checkBoxes, c => c.Text == "Windows の起動時に ReType を自動的に開始する");
+        Assert.Contains(checkBoxes, c => c.Text == "変換完了時にバルーン通知を表示する");
+    }
+
+    [Fact]
+    public void Constructor_OrganizesSettingsIntoTabs()
+    {
+        var historyPath = Path.Combine(Path.GetTempPath(), "retype-settings-test-" + Guid.NewGuid().ToString("N") + ".json");
+        var history = new ConversionHistoryStore(historyPath);
+        using var form = new SettingsForm(
+            new AppSettings(),
+            autoStartEnabled: false,
+            new Version(1, 0, 0),
+            () => Task.FromResult<ReleaseInfo?>(null),
+            _ => Task.CompletedTask,
+            history,
+            initialTab: 2);
+
+        var tabs = form.Controls.OfType<TabControl>().Single();
+        Assert.Equal(["全般", "監視フォルダ", "最近の変換"], tabs.TabPages.Cast<TabPage>().Select(t => t.Text).ToArray());
+        Assert.Equal(2, tabs.SelectedIndex);
     }
 
     [Fact]
     public void OkClick_CarriesEditedValues()
     {
-        var settings = new AppSettings { WatchedFolders = ["C:\\Temp"], IncludeSubdirectories = false };
+        var settings = new AppSettings
+        {
+            WatchedFolders = ["C:\\Temp"],
+            IncludeSubdirectories = false,
+            ShowSuccessNotifications = false,
+        };
         using var form = new SettingsForm(
             settings,
             autoStartEnabled: false,
@@ -57,6 +93,7 @@ public class SettingsFormTests
         Assert.Single(form.ResultSettings.WatchedFolders);
         Assert.Contains("C:\\Temp", form.ResultSettings.WatchedFolders);
         Assert.True(form.ResultSettings.EnableImageConversions);
+        Assert.False(form.ResultSettings.ShowSuccessNotifications);
         Assert.False(form.ResultAutoStart);
     }
 
@@ -103,8 +140,7 @@ public class SettingsFormTests
         // ConversionMatrix so the two can never drift apart.
         using var form = CreateForm();
 
-        var texts = form.Controls.Cast<Control>()
-            .SelectMany(c => c.Controls.Cast<Control>())
+        var texts = Descendants(form)
             .OfType<Label>()
             .Select(l => l.Text)
             .ToList();

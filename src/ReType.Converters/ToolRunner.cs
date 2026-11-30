@@ -83,18 +83,30 @@ public static class ToolRunner
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            try
-            {
-                process.Kill(entireProcessTree: true);
-            }
-            catch (InvalidOperationException)
-            {
-            }
-
+            TryKill(process);
             throw new TimeoutException($"{Path.GetFileName(executable)} timed out");
+        }
+        catch (OperationCanceledException)
+        {
+            TryKill(process);
+            throw;
         }
 
         return new ToolResult(process.ExitCode, await stdoutTask, await stderrTask);
+    }
+
+    private static void TryKill(Process process)
+    {
+        try
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+            }
+        }
+        catch (InvalidOperationException)
+        {
+        }
     }
 
     private static async Task<string> ReadAndReportAsync(StreamReader reader, IProgress<string> lines, CancellationToken cancellationToken)

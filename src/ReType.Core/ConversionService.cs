@@ -99,6 +99,7 @@ public sealed class ConversionService
         var tempPath = Path.Combine(directory, $"retype-{Guid.NewGuid():N}{decision.ToExtension}");
 
         string? failureReason = null;
+        var canceled = false;
         try
         {
             _reporter.ConversionStarted(decision);
@@ -115,8 +116,7 @@ public sealed class ConversionService
         }
         catch (OperationCanceledException)
         {
-            failureReason = "変換がキャンセルされました";
-            throw;
+            canceled = true;
         }
         catch (ConversionFailedException ex)
         {
@@ -129,6 +129,14 @@ public sealed class ConversionService
         finally
         {
             TryDelete(tempPath);
+        }
+
+        if (canceled)
+        {
+            var rolledBack = RestoreOriginalName(decision);
+            _reporter.ConversionCanceled(decision, rolledBack);
+            Record(decision, ConversionOutcome.Canceled, "ユーザーによりキャンセルされました");
+            return false;
         }
 
         if (failureReason is not null)
@@ -183,7 +191,92 @@ public sealed class ConversionService
 
         var decision = new RenameDecision(RenameDecisionKind.Convert, path, newPath, fromExt, toExt);
         var succeeded = await ProcessRenameAsync(decision, cancellationToken);
-        return succeeded ? null : "変換に失敗しました（元の名前に戻しました）";
+        if (succeeded)
+        {
+            return null;
+        }
+
+        return cancellationToken.IsCancellationRequested
+            ? "変換をキャンセルしました（元の名前に戻しました）"
+            : "変換に失敗しました（元の名前に戻しました）";
+    }
+
+    /// <summary>
+    /// Converts a file into a new copy with the target extension while keeping
+    /// the original file untouched. Returns null on success, otherwise a
+    /// user-facing reason.
+    /// </summary>
+    public async Task<string?> ConvertCopyAsync(string path, string toExt, CancellationToken cancellationToken)
+    {
+        var fromExt = ConversionMatrix.Normalize(Path.GetExtension(path));
+        toExt = ConversionMatrix.Normalize(toExt);
+
+        if (!ConversionMatrix.IsSupported(fromExt, toExt))
+        {
+            return $"{fromExt} → {toExt} は未対応です";
+        }
+
+        var converter = _converters.FirstOrDefault(c => c.CanConvert(fromExt, toExt));
+        if (converter is null)
+        {
+            return "この変換に対応したコンバーターが登録されていません（カテゴリが OFF かも）";
+        }
+
+        if (!File.Exists(path))
+        {
+            return "ファイルが見つかりません";
+        }
+
+        var outputPath = Path.ChangeExtension(path, null) + toExt;
+        if (File.Exists(outputPath))
+        {
+            return $"変換先のファイルが既に存在します: {Path.GetFileName(outputPath)}";
+        }
+
+        var directory = Path.GetDirectoryName(outputPath);
+        if (directory is null)
+        {
+            return "変換先フォルダを特定できません";
+        }
+
+        var decision = new RenameDecision(RenameDecisionKind.Convert, path, outputPath, fromExt, toExt);
+        var tempPath = Path.Combine(directory, $"retype-{Guid.NewGuid():N}{toExt}");
+
+        try
+        {
+            _reporter.ConversionStarted(decision);
+            var progress = new DirectProgress<ConversionProgress>(p => _reporter.ConversionProgress(decision, p.Percent));
+            await converter.ConvertAsync(path, fromExt, toExt, tempPath, progress, cancellationToken);
+
+            _ledger.Record(tempPath);
+            _ledger.Record(outputPath);
+            File.Move(tempPath, outputPath);
+            _reporter.ConversionSucceeded(decision, outputPath);
+            Record(decision, ConversionOutcome.Succeeded);
+            return null;
+        }
+        catch (OperationCanceledException)
+        {
+            _reporter.ConversionCanceled(decision, rolledBack: false);
+            Record(decision, ConversionOutcome.Canceled, "ユーザーによりキャンセルされました");
+            return "変換をキャンセルしました";
+        }
+        catch (ConversionFailedException ex)
+        {
+            _reporter.ConversionFailed(decision, ex.Message, rolledBack: false);
+            Record(decision, ConversionOutcome.Failed, ex.Message);
+            return ex.Message;
+        }
+        catch (Exception ex)
+        {
+            _reporter.ConversionFailed(decision, ex.Message, rolledBack: false);
+            Record(decision, ConversionOutcome.Failed, ex.Message);
+            return ex.Message;
+        }
+        finally
+        {
+            TryDelete(tempPath);
+        }
     }
 
     /// <summary>

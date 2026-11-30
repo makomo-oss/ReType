@@ -3,38 +3,91 @@ using ReType.Core;
 namespace ReType.App;
 
 /// <summary>
-/// Small top-most drop target: drop files, pick a target extension, and the
-/// files are converted in place (original replaced; history Undo can revert).
+/// Small top-most drop target: drop or pick files, choose a target extension,
+/// and convert in place or as a copy with live progress and cancel support.
 /// </summary>
 public sealed class DropForm : Form
 {
-    private readonly Func<string, string, Task<string?>> _convert;
+    private static readonly Color IdleDropColor = SystemColors.Window;
+    private static readonly Color HoverDropColor = Color.FromArgb(228, 242, 255);
+
+    private readonly Func<string, string, bool, CancellationToken, Task<string?>> _convert;
+    private readonly Action<bool>? _onKeepOriginalChanged;
     private readonly List<string> _files = [];
+    private CancellationTokenSource? _activeCts;
+
     private readonly Label _instruction;
     private readonly ComboBox _targetCombo = new()
     {
-        Location = new Point(70, 112),
-        Size = new Size(160, 24),
+        Location = new Point(66, 112),
+        Size = new Size(130, 24),
         DropDownStyle = ComboBoxStyle.DropDownList,
+    };
+    private readonly Button _browseButton = new()
+    {
+        Text = "選択...",
+        Location = new Point(204, 110),
+        Size = new Size(72, 28),
     };
     private readonly Button _convertButton = new()
     {
         Text = "変換",
-        Location = new Point(342, 110),
-        Size = new Size(86, 28),
+        Location = new Point(282, 110),
+        Size = new Size(80, 28),
+        Enabled = false,
+    };
+    private readonly Button _cancelButton = new()
+    {
+        Text = "キャンセル",
+        Location = new Point(368, 110),
+        Size = new Size(80, 28),
+        Enabled = false,
+    };
+    private readonly CheckBox _keepOriginal = new()
+    {
+        Text = "元のファイルを残す（コピーして変換）",
+        Location = new Point(12, 144),
+        AutoSize = true,
+    };
+    private readonly ProgressBar _progressBar = new()
+    {
+        Location = new Point(12, 170),
+        Size = new Size(436, 16),
+        Style = ProgressBarStyle.Continuous,
+    };
+    private readonly Label _statusLabel = new()
+    {
+        Location = new Point(12, 190),
+        Size = new Size(340, 20),
+        ForeColor = SystemColors.GrayText,
+    };
+    private readonly Button _clearLogButton = new()
+    {
+        Text = "ログ消去",
+        Location = new Point(372, 188),
+        Size = new Size(76, 22),
     };
     private readonly TextBox _results = new()
     {
-        Location = new Point(12, 148),
-        Size = new Size(416, 140),
+        Location = new Point(12, 214),
+        Size = new Size(436, 134),
         Multiline = true,
         ReadOnly = true,
         ScrollBars = ScrollBars.Vertical,
     };
 
     public DropForm(Func<string, string, Task<string?>> convert)
+        : this((path, toExt, _, _) => convert(path, toExt))
+    {
+    }
+
+    public DropForm(
+        Func<string, string, bool, CancellationToken, Task<string?>> convert,
+        bool keepOriginalDefault = false,
+        Action<bool>? onKeepOriginalChanged = null)
     {
         _convert = convert;
+        _onKeepOriginalChanged = onKeepOriginalChanged;
 
         Text = "ReType: ドロップ変換";
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -44,47 +97,109 @@ public sealed class DropForm : Form
         ShowInTaskbar = true;
         TopMost = true;
         AllowDrop = true;
-        ClientSize = new Size(440, 300);
+        ClientSize = new Size(460, 360);
 
         _instruction = new Label
         {
-            Text = "ここにファイルをドロップ\n（画像・動画・音声・文書）",
+            Text = "ここにファイルをドロップ（またはクリックして選択）\n画像・動画・音声・文書に対応",
             Location = new Point(12, 12),
-            Size = new Size(416, 90),
+            Size = new Size(436, 90),
             TextAlign = ContentAlignment.MiddleCenter,
             BorderStyle = BorderStyle.FixedSingle,
+            BackColor = IdleDropColor,
+            Cursor = Cursors.Hand,
             AllowDrop = true,
         };
+        _instruction.Click += OnBrowseClick;
 
         var targetLabel = new Label { Text = "変換先:", Location = new Point(12, 116), AutoSize = true };
+        _browseButton.Click += OnBrowseClick;
         _convertButton.Click += OnConvertClick;
+        _cancelButton.Click += (_, _) => _activeCts?.Cancel();
+        _clearLogButton.Click += (_, _) => _results.Clear();
+
+        _keepOriginal.Checked = keepOriginalDefault;
+        _keepOriginal.CheckedChanged += (_, _) => _onKeepOriginalChanged?.Invoke(_keepOriginal.Checked);
 
         DragEnter += OnDragEnter;
+        DragLeave += OnDragLeave;
         DragDrop += OnDragDrop;
         _instruction.DragEnter += OnDragEnter;
+        _instruction.DragLeave += OnDragLeave;
         _instruction.DragDrop += OnDragDrop;
+        FormClosing += (_, _) => _activeCts?.Cancel();
 
-        Controls.AddRange([_instruction, targetLabel, _targetCombo, _convertButton, _results]);
+        Controls.AddRange([
+            _instruction,
+            targetLabel,
+            _targetCombo,
+            _browseButton,
+            _convertButton,
+            _cancelButton,
+            _keepOriginal,
+            _progressBar,
+            _statusLabel,
+            _clearLogButton,
+            _results,
+        ]);
     }
 
-    private static bool HasFiles(DragEventArgs e) => e.Data.GetDataPresent(DataFormats.FileDrop);
+    private static bool HasFiles(DragEventArgs e) => e.Data?.GetDataPresent(DataFormats.FileDrop) == true;
 
     /// <summary>Inspection accessors for tests verifying SetFiles state.</summary>
     public IReadOnlyList<string> TargetFormatsForTest => _targetCombo.Items.Cast<string>().ToList();
 
     public bool ConvertEnabledForTest => _convertButton.Enabled;
 
-    private void OnDragEnter(object? sender, DragEventArgs e) =>
-        e.Effect = HasFiles(e) ? DragDropEffects.Copy : DragDropEffects.None;
+    public string InstructionTextForTest => _instruction.Text;
+
+    public bool KeepOriginalCheckedForTest => _keepOriginal.Checked;
+
+    private void OnDragEnter(object? sender, DragEventArgs e)
+    {
+        if (HasFiles(e))
+        {
+            e.Effect = DragDropEffects.Copy;
+            _instruction.BackColor = HoverDropColor;
+        }
+        else
+        {
+            e.Effect = DragDropEffects.None;
+        }
+    }
+
+    private void OnDragLeave(object? sender, EventArgs e) => _instruction.BackColor = IdleDropColor;
 
     private void OnDragDrop(object? sender, DragEventArgs e)
     {
+        _instruction.BackColor = IdleDropColor;
         if (!HasFiles(e))
         {
             return;
         }
 
-        SetFiles(((string[])e.Data.GetData(DataFormats.FileDrop)!).Where(File.Exists).ToList());
+        if (e.Data?.GetData(DataFormats.FileDrop) is string[] dropped)
+        {
+            SetFiles(dropped.Where(File.Exists).ToList());
+        }
+    }
+
+    private void OnBrowseClick(object? sender, EventArgs e)
+    {
+        if (_activeCts is not null)
+        {
+            return;
+        }
+
+        using var dialog = new OpenFileDialog
+        {
+            Title = "変換するファイルを選択",
+            Multiselect = true,
+        };
+        if (dialog.ShowDialog(this) == DialogResult.OK && dialog.FileNames.Length > 0)
+        {
+            SetFiles(dialog.FileNames);
+        }
     }
 
     /// <summary>Registers the dropped files and offers the target formats they all accept.</summary>
@@ -92,39 +207,50 @@ public sealed class DropForm : Form
     {
         _files.Clear();
         _files.AddRange(files.Where(f => ConversionMatrix.CategoryOf(Path.GetExtension(f)) is not null));
+        _targetCombo.Items.Clear();
 
         if (_files.Count == 0)
         {
             _instruction.Text = "対応していないファイルです";
-            _targetCombo.Items.Clear();
             _convertButton.Enabled = false;
+            _statusLabel.Text = string.Empty;
             return;
         }
 
-        var names = _files.Select(Path.GetFileName).Take(3).ToList();
-        _instruction.Text = $"{_files.Count} 個のファイル\n{string.Join(", ", names)}{(_files.Count > 3 ? " ..." : string.Empty)}";
-        _convertButton.Enabled = true;
-
         // Offer only formats every dropped file can convert to; mixed categories share nothing.
-        _targetCombo.Items.Clear();
         var categories = _files
             .Select(f => ConversionMatrix.CategoryOf(Path.GetExtension(f)))
             .Distinct()
             .ToList();
-        if (categories.Count == 1)
+        if (categories.Count > 1)
         {
-            foreach (var format in FormatsFor(categories[0]!.Value))
-            {
-                if (_files.All(f => ConversionMatrix.IsSupported(ConversionMatrix.Normalize(Path.GetExtension(f)), format)))
-                {
-                    _targetCombo.Items.Add(format);
-                }
-            }
+            _instruction.Text = "複数のカテゴリが混在しています\n（同じカテゴリのファイルのみ一括変換できます）";
+            _convertButton.Enabled = false;
+            _statusLabel.Text = string.Empty;
+            return;
+        }
 
-            if (_targetCombo.Items.Count > 0)
+        foreach (var format in FormatsFor(categories[0]!.Value))
+        {
+            if (_files.All(f => ConversionMatrix.IsSupported(ConversionMatrix.Normalize(Path.GetExtension(f)), format)))
             {
-                _targetCombo.SelectedIndex = 0;
+                _targetCombo.Items.Add(format);
             }
+        }
+
+        var names = _files.Select(Path.GetFileName).Take(3).ToList();
+        _instruction.Text = $"{_files.Count} 個のファイル\n{string.Join(", ", names)}{(_files.Count > 3 ? " ..." : string.Empty)}";
+
+        if (_targetCombo.Items.Count > 0)
+        {
+            _targetCombo.SelectedIndex = 0;
+            _convertButton.Enabled = true;
+            _statusLabel.Text = $"{_files.Count} 件のファイルを変換できます";
+        }
+        else
+        {
+            _convertButton.Enabled = false;
+            _statusLabel.Text = "共通の変換先形式がありません";
         }
     }
 
@@ -139,19 +265,69 @@ public sealed class DropForm : Form
 
     private async void OnConvertClick(object? sender, EventArgs e)
     {
-        if (_targetCombo.SelectedItem is not string toExt)
+        if (_targetCombo.SelectedItem is not string toExt || _files.Count == 0)
         {
             return;
         }
 
-        _convertButton.Enabled = false;
-        _results.AppendText($"→ {toExt} に変換...\n");
-        foreach (var file in _files)
-        {
-            var error = await _convert(file, toExt);
-            _results.AppendText($"{Path.GetFileName(file)}: {(error ?? "完了")}\n");
-        }
+        var filesToConvert = _files.ToList();
+        var keepOriginal = _keepOriginal.Checked;
+        _activeCts = new CancellationTokenSource();
+        var ct = _activeCts.Token;
 
-        _convertButton.Enabled = true;
+        _convertButton.Enabled = false;
+        _browseButton.Enabled = false;
+        _targetCombo.Enabled = false;
+        _keepOriginal.Enabled = false;
+        _cancelButton.Enabled = true;
+
+        _progressBar.Minimum = 0;
+        _progressBar.Maximum = filesToConvert.Count;
+        _progressBar.Value = 0;
+
+        var modeLabel = keepOriginal ? "コピー変換" : "上書き変換";
+        _results.AppendText($"→ {toExt} に{modeLabel} ({filesToConvert.Count} 件)...{Environment.NewLine}");
+
+        var succeeded = 0;
+        var completed = 0;
+        try
+        {
+            foreach (var file in filesToConvert)
+            {
+                if (ct.IsCancellationRequested)
+                {
+                    _results.AppendText($"キャンセルされました（残り {filesToConvert.Count - completed} 件をスキップ）{Environment.NewLine}");
+                    break;
+                }
+
+                _statusLabel.Text = $"変換中 ({completed + 1} / {filesToConvert.Count}): {Path.GetFileName(file)}";
+                var error = await _convert(file, toExt, keepOriginal, ct);
+                completed++;
+                _progressBar.Value = completed;
+                if (error is null)
+                {
+                    succeeded++;
+                }
+
+                _results.AppendText($"{Path.GetFileName(file)}: {(error ?? "完了")}{Environment.NewLine}");
+            }
+
+            _statusLabel.Text = ct.IsCancellationRequested
+                ? $"キャンセルしました（{succeeded} / {filesToConvert.Count} 件完了）"
+                : $"完了: {succeeded} / {filesToConvert.Count} 件成功";
+        }
+        finally
+        {
+            _activeCts.Dispose();
+            _activeCts = null;
+            if (!IsDisposed)
+            {
+                _cancelButton.Enabled = false;
+                _browseButton.Enabled = true;
+                _targetCombo.Enabled = true;
+                _keepOriginal.Enabled = true;
+                _convertButton.Enabled = _targetCombo.Items.Count > 0;
+            }
+        }
     }
 }
