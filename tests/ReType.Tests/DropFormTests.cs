@@ -18,15 +18,18 @@ public class DropFormTests
         Assert.Contains(".webp", items);
         Assert.Contains(".png", items);
         Assert.DoesNotContain(".jpg", items); // same format is not a conversion
+        Assert.True(form.ConvertEnabledForTest);
     }
 
     [Fact]
-    public void SetFiles_MixedCategories_OfferNothing()
+    public void SetFiles_MixedCategories_OfferNothingAndExplainWhy()
     {
         using var form = new DropForm((_, _) => Task.FromResult<string?>(null));
         form.SetFiles([@"C:\t\photo.jpg", @"C:\t\song.wav"]);
 
         Assert.Empty(form.TargetFormatsForTest);
+        Assert.False(form.ConvertEnabledForTest);
+        Assert.Contains("混在", form.InstructionTextForTest);
     }
 
     [Fact]
@@ -37,5 +40,15 @@ public class DropFormTests
 
         Assert.Empty(form.TargetFormatsForTest);
         Assert.False(form.ConvertEnabledForTest);
+    }
+
+    [Fact]
+    public void Constructor_RespectsKeepOriginalDefault()
+    {
+        using var form = new DropForm(
+            (_, _, _, _) => Task.FromResult<string?>(null),
+            keepOriginalDefault: true);
+
+        Assert.True(form.KeepOriginalCheckedForTest);
     }
 }

@@ -20,6 +20,12 @@ public sealed record AppSettings
     /// <summary>Convert document renames (md/docx/...).</summary>
     public bool EnableDocumentConversions { get; init; } = true;
 
+    /// <summary>Show a balloon notification when a conversion succeeds.</summary>
+    public bool ShowSuccessNotifications { get; init; } = true;
+
+    /// <summary>Keep the original file (convert to a copy) by default in the drop window.</summary>
+    public bool KeepOriginalOnDrop { get; init; }
+
     /// <summary>Default folders: Desktop, Downloads, Documents, Pictures, Videos.</summary>
     public static AppSettings CreateDefault()
     {

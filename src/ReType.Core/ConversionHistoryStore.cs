@@ -10,6 +10,7 @@ public enum ConversionOutcome
     Failed,
     Unsupported,
     Undone,
+    Canceled,
 }
 
 /// <summary>One logged conversion. OldPath/NewPath follow the rename decision.</summary>

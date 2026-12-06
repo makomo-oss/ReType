@@ -59,6 +59,43 @@ public class ConversionQueueTests
         Assert.Null(failure);
     }
 
+    [Fact]
+    public async Task CancelCurrent_CancelsRunningJobWithoutStoppingQueue()
+    {
+        var firstStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstCanceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        await using var queue = new ConversionQueue(async (decision, ct) =>
+        {
+            if (decision.NewPath.EndsWith("first.webp", StringComparison.OrdinalIgnoreCase))
+            {
+                firstStarted.SetResult();
+                try
+                {
+                    await Task.Delay(Timeout.Infinite, ct);
+                }
+                catch (OperationCanceledException)
+                {
+                    firstCanceled.SetResult();
+                    throw;
+                }
+            }
+            else
+            {
+                secondCompleted.SetResult();
+            }
+        });
+
+        queue.Enqueue(new RenameDecision(RenameDecisionKind.Convert, @"C:\t\first.jpg", @"C:\t\first.webp", ".jpg", ".webp"));
+        queue.Enqueue(new RenameDecision(RenameDecisionKind.Convert, @"C:\t\second.jpg", @"C:\t\second.webp", ".jpg", ".webp"));
+
+        await firstStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(queue.CancelCurrent());
+        await firstCanceled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await secondCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
     private static ConversionQueue CreateQueueOnNeverPumpingThread()
     {
         ConversionQueue? queue = null;
